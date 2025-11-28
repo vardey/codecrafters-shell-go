@@ -12,7 +12,9 @@ import (
 var _ = fmt.Fprint
 var _ = os.Stdout
 
-var commandsMap = map[string]int{"exit": 1, "echo": 1}
+const shellTypeCommandString string = "a shell builtin"
+
+var commandsMap = map[string]string{"exit": shellTypeCommandString, "echo": shellTypeCommandString, "type": shellTypeCommandString}
 
 type cmnd struct {
 	name      string
@@ -56,10 +58,36 @@ func (c *cmnd) echo() {
 	fmt.Fprintf(os.Stdout, "%s\n", output)
 }
 
+func (c *cmnd) typeFunc() {
+	if len(c.arguments) == 0 {
+		fmt.Printf("\n")
+		return
+	}
+
+	for i := 0; i < len(c.arguments); i++ {
+		name := c.arguments[i]
+
+		value, exists := commandsMap[name]
+
+		if !exists {
+			fmt.Fprintf(os.Stdout, "%s: not found\n", name)
+			continue
+		}
+
+		fmt.Fprintf(os.Stdout, "%s is %s\n", name, value)
+
+	}
+
+}
+
 func executor(c *cmnd) {
 	switch c.name {
 	case "echo":
 		c.echo()
+		return
+	case "type":
+		c.typeFunc()
+		return
 	}
 }
 
