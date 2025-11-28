@@ -12,6 +12,12 @@ import (
 var _ = fmt.Fprint
 var _ = os.Stdout
 
+var commandsMap = map[string]int{"exit": 1}
+
+func exit() {
+	os.Exit(0)
+}
+
 func readFromTerminal() (command string) {
 	command, err := bufio.NewReader(os.Stdin).ReadString('\n')
 	if err != nil {
@@ -22,7 +28,8 @@ func readFromTerminal() (command string) {
 }
 
 func isValidCommand(command string) bool {
-	return false
+	_, exists := commandsMap[command]
+	return exists
 }
 
 func getCommand(text string) (cmd string, isValid bool) {
@@ -37,6 +44,13 @@ func getCommand(text string) (cmd string, isValid bool) {
 	}
 
 	return words[0], isValidCommand(words[0])
+}
+
+func executor(cmd string) {
+	switch cmd {
+	case "exit":
+		exit()
+	}
 }
 
 func main() {
@@ -55,6 +69,9 @@ func main() {
 			// fmt.Printf("%s command not found\n", cmd)
 			fmt.Fprintf(os.Stdout, "%s: command not found\n", cmd)
 		}
+
+		executor(cmd)
+
 	}
 
 }
