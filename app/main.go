@@ -41,18 +41,20 @@ func getCommand(text string) (cmd string, isValid bool) {
 
 func main() {
 
-	fmt.Fprint(os.Stdout, "$ ")
-	text := readFromTerminal()
-	//fmt.Printf("input: %s\n", text)
-	if len(text) < 1 {
-		log.Fatal("no input captured")
-	}
+	for {
+		fmt.Fprint(os.Stdout, "$ ")
+		text := readFromTerminal()
+		//fmt.Printf("input: %s\n", text)
+		if len(text) < 1 {
+			log.Fatal("no input captured")
+		}
 
-	cmd, isValid := getCommand(text)
-	//fmt.Fprintf(os.Stdout, "getCommand: %s|%t", cmd, isValid)
-	if !isValid {
-		// fmt.Printf("%s command not found\n", cmd)
-		fmt.Fprintf(os.Stdout, "%s: command not found\n", cmd)
+		cmd, isValid := getCommand(text)
+		//fmt.Fprintf(os.Stdout, "getCommand: %s|%t", cmd, isValid)
+		if !isValid {
+			// fmt.Printf("%s command not found\n", cmd)
+			fmt.Fprintf(os.Stdout, "%s: command not found\n", cmd)
+		}
 	}
 
 }
