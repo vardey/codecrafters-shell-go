@@ -12,7 +12,12 @@ import (
 var _ = fmt.Fprint
 var _ = os.Stdout
 
-var commandsMap = map[string]int{"exit": 1}
+var commandsMap = map[string]int{"exit": 1, "echo": 1}
+
+type cmnd struct {
+	name      string
+	arguments []string
+}
 
 func exit() {
 	os.Exit(0)
@@ -32,45 +37,65 @@ func isValidCommand(command string) bool {
 	return exists
 }
 
-func getCommand(text string) (cmd string, isValid bool) {
+func getCommand(text string) (cmd string, arguments []string, isValid bool) {
 	if len(text) <= 1 {
-		return text, false
+		return text, nil, false
 	}
 
 	words := strings.Fields(text)
 
 	if len(words) == 0 {
-		return "", false
+		return "", nil, false
 	}
 
-	return words[0], isValidCommand(words[0])
+	return words[0], words[1:], isValidCommand(words[0])
 }
 
-func executor(cmd string) {
-	switch cmd {
-	case "exit":
-		exit()
+func (c *cmnd) echo() {
+	output := strings.Join(c.arguments, " ")
+	fmt.Fprintf(os.Stdout, "%s\n", output)
+}
+
+func executor(c *cmnd) {
+	switch c.name {
+	case "echo":
+		c.echo()
+	}
+}
+
+func newCmnd(name string, arguments []string) *cmnd {
+	return &cmnd{
+		name:      name,
+		arguments: arguments,
 	}
 }
 
 func main() {
 
 	for {
+
 		fmt.Fprint(os.Stdout, "$ ")
+
 		text := readFromTerminal()
-		//fmt.Printf("input: %s\n", text)
+
 		if len(text) < 1 {
 			log.Fatal("no input captured")
 		}
 
-		cmd, isValid := getCommand(text)
-		//fmt.Fprintf(os.Stdout, "getCommand: %s|%t", cmd, isValid)
+		cmd, arguments, isValid := getCommand(text)
+
+		if cmd == "exit" {
+			exit()
+		}
+
 		if !isValid {
 			// fmt.Printf("%s command not found\n", cmd)
 			fmt.Fprintf(os.Stdout, "%s: command not found\n", cmd)
 		}
 
-		executor(cmd)
+		cmnd := newCmnd(cmd, arguments)
+
+		executor(cmnd)
 
 	}
 
