@@ -15,9 +15,9 @@ import (
 var _ = fmt.Fprint
 var _ = os.Stdout
 
-const shellTypeCommandString string = "a shell builtin"
+const shellBuiltinTypeCommandString string = "a shell builtin"
 
-var commandsMap = map[string]string{"exit": shellTypeCommandString, "echo": shellTypeCommandString, "type": shellTypeCommandString}
+var commandsMap = map[string]string{"exit": shellBuiltinTypeCommandString, "echo": shellBuiltinTypeCommandString, "type": shellBuiltinTypeCommandString, "pwd": shellBuiltinTypeCommandString}
 
 type cmnd struct {
 	name         string
@@ -135,6 +135,14 @@ func (c *cmnd) execute() {
 	}
 }
 
+func (c *cmnd) pwd() {
+	dir, err := os.Getwd()
+	if err != nil {
+		log.Fatal("err reading current dir: ", err)
+	}
+	fmt.Fprintf(os.Stdout, "%s\n", dir)
+}
+
 func executor(c *cmnd) {
 	switch c.name {
 	case "echo":
@@ -143,6 +151,8 @@ func executor(c *cmnd) {
 	case "type":
 		c.typeFunc()
 		return
+	case "pwd":
+		c.pwd()
 	default:
 		// run executable with args
 		c.execute()
