@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -19,8 +20,10 @@ const shellTypeCommandString string = "a shell builtin"
 var commandsMap = map[string]string{"exit": shellTypeCommandString, "echo": shellTypeCommandString, "type": shellTypeCommandString}
 
 type cmnd struct {
-	name      string
-	arguments []string
+	name         string
+	arguments    []string
+	isExecutable bool
+	fullPath     string
 }
 
 func exit() {
@@ -123,6 +126,15 @@ func (c *cmnd) typeFunc() {
 
 }
 
+func (c *cmnd) execute() {
+	cmd := exec.Command(c.name, c.arguments...)
+	output, err := cmd.CombinedOutput()
+	fmt.Printf("%s", string(output))
+	if err != nil {
+		log.Fatalf("failed to run %s with %s", c.name, strings.Join(c.arguments, " "))
+	}
+}
+
 func executor(c *cmnd) {
 	switch c.name {
 	case "echo":
@@ -131,13 +143,19 @@ func executor(c *cmnd) {
 	case "type":
 		c.typeFunc()
 		return
+	default:
+		// run executable with args
+		c.execute()
+		return
 	}
 }
 
-func newCmnd(name string, arguments []string) *cmnd {
+func newCmnd(name string, arguments []string, isExecutable bool, fullPath string) *cmnd {
 	return &cmnd{
-		name:      name,
-		arguments: arguments,
+		name:         name,
+		arguments:    arguments,
+		isExecutable: isExecutable,
+		fullPath:     fullPath,
 	}
 }
 
@@ -155,16 +173,19 @@ func main() {
 
 		cmd, arguments, isValid := getCommand(text)
 
+		isArgumentExecutable, fullPath := isExecutable(cmd)
+
 		if cmd == "exit" {
 			exit()
 		}
 
-		if !isValid {
-			// fmt.Printf("%s command not found\n", cmd)
+		if !isValid && !isArgumentExecutable {
+
 			fmt.Fprintf(os.Stdout, "%s: command not found\n", cmd)
+			continue
 		}
 
-		cmnd := newCmnd(cmd, arguments)
+		cmnd := newCmnd(cmd, arguments, isArgumentExecutable, fullPath)
 
 		executor(cmnd)
 
