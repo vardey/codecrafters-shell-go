@@ -64,14 +64,26 @@ func (c *cmnd) echo() {
 	fmt.Fprintf(os.Stdout, "%s\n", output)
 }
 
-func getDirFromPATH() (dirs []string) {
-	path := os.Getenv("PATH")
+func getDirFromENV(env string) (dirs []string) {
+	path := os.Getenv(env)
 	// fmt.Println("PATH: ", path)
 	if path == "" {
 		return []string{}
 	}
 
 	return strings.Split(path, string(os.PathListSeparator))
+}
+
+func getDirFromHOME() string {
+	dirs := getDirFromENV("HOME")
+	if len(dirs) == 0 {
+		log.Fatal("err reading HOME dir")
+	}
+	return dirs[0]
+}
+
+func getDirFromPATH() (dirs []string) {
+	return getDirFromENV("PATH")
 }
 
 func isExecutable(name string) (isArgumentExecutable bool, path string) {
@@ -145,11 +157,21 @@ func (c *cmnd) pwd() {
 }
 
 func (c *cmnd) cd() {
+	if len(c.arguments) == 0 {
+		return
+	}
+
 	if len(c.arguments) > 1 {
 		fmt.Fprintf(os.Stdout, "cd: too many arguments\n")
 		return
 	}
-	err := os.Chdir(c.arguments[0])
+
+	targetDir := c.arguments[0]
+	if targetDir == "~" {
+		targetDir = getDirFromHOME()
+	}
+
+	err := os.Chdir(targetDir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			fmt.Fprintf(os.Stdout, "cd: %s: No such file or directory\n", c.arguments[0])
