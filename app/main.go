@@ -17,7 +17,8 @@ var _ = os.Stdout
 
 const shellBuiltinTypeCommandString string = "a shell builtin"
 
-var commandsMap = map[string]string{"exit": shellBuiltinTypeCommandString, "echo": shellBuiltinTypeCommandString, "type": shellBuiltinTypeCommandString, "pwd": shellBuiltinTypeCommandString}
+var commandsMap = map[string]string{"exit": shellBuiltinTypeCommandString, "echo": shellBuiltinTypeCommandString,
+	"type": shellBuiltinTypeCommandString, "pwd": shellBuiltinTypeCommandString, "cd": shellBuiltinTypeCommandString}
 
 type cmnd struct {
 	name         string
@@ -143,6 +144,21 @@ func (c *cmnd) pwd() {
 	fmt.Fprintf(os.Stdout, "%s\n", dir)
 }
 
+func (c *cmnd) cd() {
+	if len(c.arguments) > 1 {
+		fmt.Fprintf(os.Stdout, "cd: too many arguments\n")
+		return
+	}
+	err := os.Chdir(c.arguments[0])
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			fmt.Fprintf(os.Stdout, "cd: %s: No such file or directory\n", c.arguments[0])
+			return
+		}
+		log.Fatalf("err changing dir: %s", err)
+	}
+}
+
 func executor(c *cmnd) {
 	switch c.name {
 	case "echo":
@@ -153,6 +169,10 @@ func executor(c *cmnd) {
 		return
 	case "pwd":
 		c.pwd()
+		return
+	case "cd":
+		c.cd()
+		return
 	default:
 		// run executable with args
 		c.execute()
