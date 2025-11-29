@@ -2,9 +2,11 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -58,6 +60,42 @@ func (c *cmnd) echo() {
 	fmt.Fprintf(os.Stdout, "%s\n", output)
 }
 
+func getDirFromPATH() (dirs []string) {
+	path := os.Getenv("PATH")
+	// fmt.Println("PATH: ", path)
+	if path == "" {
+		return []string{}
+	}
+
+	return strings.Split(path, string(os.PathListSeparator))
+}
+
+func isExecutable(name string) (isArgumentExecutable bool, path string) {
+	dirs := getDirFromPATH()
+	if len(dirs) == 0 {
+		return false, ""
+	}
+
+	for _, dir := range dirs {
+		fullPath := filepath.Join(dir, name)
+		fileInfo, err := os.Stat(fullPath)
+
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+
+		if fileInfo.IsDir() {
+			continue
+		}
+
+		if fileInfo.Mode().Perm()&0111 != 0 {
+			return true, fullPath
+		}
+	}
+
+	return false, ""
+}
+
 func (c *cmnd) typeFunc() {
 	if len(c.arguments) == 0 {
 		fmt.Printf("\n")
@@ -70,6 +108,11 @@ func (c *cmnd) typeFunc() {
 		value, exists := commandsMap[name]
 
 		if !exists {
+			if isArgumentExecutable, path := isExecutable(name); isArgumentExecutable {
+				fmt.Fprintf(os.Stdout, "%s is %s\n", name, path)
+				continue
+			}
+
 			fmt.Fprintf(os.Stdout, "%s: not found\n", name)
 			continue
 		}
