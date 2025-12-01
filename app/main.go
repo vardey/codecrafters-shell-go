@@ -55,14 +55,14 @@ func sanitiseArgs(argumentString string) []string {
 	arguments := make([]string, 0)
 	chars := make([]rune, 0)
 	squote := false
+	dquote := false
 
 	for _, r := range argumentString {
 
 		switch r {
 		case ' ':
-			if squote {
+			if squote || dquote {
 				chars = append(chars, r)
-				continue
 			} else {
 				if len(chars) > 0 {
 					arguments = append(arguments, string(chars))
@@ -70,7 +70,18 @@ func sanitiseArgs(argumentString string) []string {
 				}
 			}
 		case '\'':
-			squote = !squote
+			if !dquote {
+				squote = !squote
+			} else {
+				chars = append(chars, r)
+			}
+		case '"':
+			if !squote {
+				dquote = !dquote
+			} else {
+				chars = append(chars, r)
+			}
+
 		default:
 			chars = append(chars, r)
 		}
