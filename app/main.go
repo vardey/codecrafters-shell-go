@@ -45,18 +45,64 @@ func isValidCommand(command string) bool {
 	return exists
 }
 
+// echo test     string
+// echo 'example hello'
+// cat  '/tmp/dog/f   73' '/tmp/dog/f   60'
+// custom_exe_1752 Alice James James
+// 'world     hello' 'shell”script' example”test
+func sanitiseArgs(argumentString string) []string {
+
+	arguments := make([]string, 0)
+	chars := make([]rune, 0)
+	squote := false
+
+	for _, r := range argumentString {
+
+		switch r {
+		case ' ':
+			if squote {
+				chars = append(chars, r)
+				continue
+			} else {
+				if len(chars) > 0 {
+					arguments = append(arguments, string(chars))
+					chars = chars[:0]
+				}
+			}
+		case '\'':
+			squote = !squote
+		default:
+			chars = append(chars, r)
+		}
+	}
+
+	if len(chars) > 0 {
+		arguments = append(arguments, string(chars))
+
+	}
+	return arguments
+}
+
 func getCommand(text string) (cmd string, arguments []string, isValid bool) {
 	if len(text) <= 1 {
 		return text, nil, false
 	}
 
-	words := strings.Fields(text)
+	command, args, isCut := strings.Cut(strings.TrimSuffix(text, "\n"), " ")
+	//words := strings.Fields(text)
 
-	if len(words) == 0 {
-		return "", nil, false
+	if len(command) == 0 {
+		return command, []string{}, false
 	}
 
-	return words[0], words[1:], isValidCommand(words[0])
+	if !isCut {
+		return command, []string{}, isValidCommand(command)
+	}
+	// check args for single quote
+
+	arguments = sanitiseArgs(args)
+	// args = sanitiseArgs(args)
+	return command, arguments, isValidCommand(command)
 }
 
 func (c *cmnd) echo() {
@@ -86,7 +132,7 @@ func getDirFromPATH() (dirs []string) {
 	return getDirFromENV("PATH")
 }
 
-func isExecutable(name string) (isArgumentExecutable bool, path string) {
+func isExecutable(name string) (isCmndExecutable bool, path string) {
 	dirs := getDirFromPATH()
 	if len(dirs) == 0 {
 		return false, ""
@@ -212,6 +258,7 @@ func newCmnd(name string, arguments []string, isExecutable bool, fullPath string
 }
 
 func main() {
+	// _ = sanitiseArgs("'world     hello' 'shell”script' example test")
 
 	for {
 
@@ -225,19 +272,19 @@ func main() {
 
 		cmd, arguments, isValid := getCommand(text)
 
-		isArgumentExecutable, fullPath := isExecutable(cmd)
+		isCmndExecutable, fullPath := isExecutable(cmd)
 
 		if cmd == "exit" {
 			exit()
 		}
 
-		if !isValid && !isArgumentExecutable {
+		if !isValid && !isCmndExecutable {
 
 			fmt.Fprintf(os.Stdout, "%s: command not found\n", cmd)
 			continue
 		}
 
-		cmnd := newCmnd(cmd, arguments, isArgumentExecutable, fullPath)
+		cmnd := newCmnd(cmd, arguments, isCmndExecutable, fullPath)
 
 		executor(cmnd)
 
