@@ -45,21 +45,24 @@ func isValidCommand(command string) bool {
 	return exists
 }
 
-// echo test     string
-// echo 'example hello'
-// cat  '/tmp/dog/f   73' '/tmp/dog/f   60'
-// custom_exe_1752 Alice James James
-// 'world     hello' 'shell”script' example”test
 func sanitiseArgs(argumentString string) []string {
-
 	arguments := make([]string, 0)
 	chars := make([]rune, 0)
 	squote := false
 	dquote := false
+	escape := false
 
 	for _, r := range argumentString {
 
+		// the character right after the escape char need to be added
+		if escape {
+			escape = false // since the escape character isn't a pair we need to make it false explicitly
+			chars = append(chars, r)
+			continue
+		}
+
 		switch r {
+		case '\n':
 		case ' ':
 			if squote || dquote {
 				chars = append(chars, r)
@@ -81,6 +84,12 @@ func sanitiseArgs(argumentString string) []string {
 			} else {
 				chars = append(chars, r)
 			}
+		case '\\':
+			if !(squote || dquote) {
+				escape = true
+			} else {
+				chars = append(chars, r)
+			}
 
 		default:
 			chars = append(chars, r)
@@ -92,6 +101,7 @@ func sanitiseArgs(argumentString string) []string {
 
 	}
 	return arguments
+
 }
 
 func getCommand(text string) (cmd string, arguments []string, isValid bool) {
@@ -109,7 +119,6 @@ func getCommand(text string) (cmd string, arguments []string, isValid bool) {
 	if !isCut {
 		return command, []string{}, isValidCommand(command)
 	}
-	// check args for single quote
 
 	arguments = sanitiseArgs(args)
 	// args = sanitiseArgs(args)
@@ -268,9 +277,7 @@ func newCmnd(name string, arguments []string, isExecutable bool, fullPath string
 	}
 }
 
-func main() {
-	// _ = sanitiseArgs("'world     hello' 'shell”script' example test")
-
+func shell() {
 	for {
 
 		fmt.Fprint(os.Stdout, "$ ")
@@ -300,5 +307,8 @@ func main() {
 		executor(cmnd)
 
 	}
+}
 
+func main() {
+	shell()
 }
