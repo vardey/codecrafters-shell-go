@@ -47,6 +47,11 @@ func isValidCommand(command string) bool {
 	return exists
 }
 
+func sanitiseCmnd(cmndString string) string {
+	arr := sanitiseArgs(cmndString)
+	return strings.Join(arr, " ")
+}
+
 func sanitiseArgs(argumentString string) []string {
 	arguments := make([]string, 0)
 	chars := make([]rune, 0)
@@ -133,6 +138,7 @@ func getCommand(text string) (cmd string, arguments []string, isValid bool) {
 	}
 
 	arguments = sanitiseArgs(args)
+	command = sanitiseCmnd(command)
 	// args = sanitiseArgs(args)
 	return command, arguments, isValidCommand(command)
 }
