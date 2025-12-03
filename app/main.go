@@ -20,6 +20,8 @@ const shellBuiltinTypeCommandString string = "a shell builtin"
 var commandsMap = map[string]string{"exit": shellBuiltinTypeCommandString, "echo": shellBuiltinTypeCommandString,
 	"type": shellBuiltinTypeCommandString, "pwd": shellBuiltinTypeCommandString, "cd": shellBuiltinTypeCommandString}
 
+var charEscapableInDquotes = map[rune]int{'`': 1, '\\': 1, '"': 1, '$': 1, '\n': 1}
+
 type cmnd struct {
 	name         string
 	arguments    []string
@@ -52,7 +54,7 @@ func sanitiseArgs(argumentString string) []string {
 	dquote := false
 	escape := false
 
-	for _, r := range argumentString {
+	for i, r := range argumentString {
 
 		// the character right after the escape char need to be added
 		if escape {
@@ -62,7 +64,6 @@ func sanitiseArgs(argumentString string) []string {
 		}
 
 		switch r {
-		case '\n':
 		case ' ':
 			if squote || dquote {
 				chars = append(chars, r)
@@ -85,11 +86,22 @@ func sanitiseArgs(argumentString string) []string {
 				chars = append(chars, r)
 			}
 		case '\\':
-			if !(squote || dquote) {
-				escape = true
-			} else {
+			if squote {
 				chars = append(chars, r)
+				continue
 			}
+
+			if dquote {
+				escape = false
+				_, exists := charEscapableInDquotes[rune(argumentString[i+1])]
+				if (i+1) < len(argumentString) && exists {
+					escape = true
+					continue
+				}
+				chars = append(chars, r)
+				continue
+			}
+			escape = true
 
 		default:
 			chars = append(chars, r)
