@@ -47,12 +47,7 @@ func isValidCommand(command string) bool {
 	return exists
 }
 
-func sanitiseCmnd(cmndString string) string {
-	arr := sanitiseArgs(cmndString)
-	return strings.Join(arr, " ")
-}
-
-func sanitiseArgs(argumentString string) []string {
+func sanitiseInput(argumentString string) []string {
 	arguments := make([]string, 0)
 	chars := make([]rune, 0)
 	squote := false
@@ -121,25 +116,26 @@ func sanitiseArgs(argumentString string) []string {
 
 }
 
-func getCommand(text string) (cmd string, arguments []string, isValid bool) {
-	if len(text) <= 1 {
-		return text, nil, false
+func getCommand(input string) (cmd string, arguments []string, isValid bool) {
+	if len(input) <= 1 {
+		return input, nil, false
 	}
-
-	command, args, isCut := strings.Cut(strings.TrimSuffix(text, "\n"), " ")
+	text := strings.TrimSuffix(input, "\n")
+	// command, args, isCut := strings.Cut(, " ")
 	//words := strings.Fields(text)
 
-	if len(command) == 0 {
-		return command, []string{}, false
+	if len(text) == 0 {
+		return text, []string{}, false
 	}
 
-	if !isCut {
-		return command, []string{}, isValidCommand(command)
-	}
-
-	arguments = sanitiseArgs(args)
-	command = sanitiseCmnd(command)
-	// args = sanitiseArgs(args)
+	// if !isCut {
+	// 	return command, []string{}, isValidCommand(command)
+	// }
+	// fmt.Println("my input: ", text)
+	sanitisedInput := sanitiseInput(text)
+	command := sanitisedInput[0]
+	arguments = sanitisedInput[1:]
+	// args = sanitiseInput(args)
 	return command, arguments, isValidCommand(command)
 }
 
