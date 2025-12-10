@@ -23,12 +23,17 @@ var commandsMap = map[string]string{"exit": shellBuiltinTypeCommandString, "echo
 
 var charEscapableInDquotes = map[rune]int{'`': 1, '\\': 1, '"': 1, '$': 1, '\n': 1}
 
+type redirectOptns struct {
+	redirectOperatorIdx  int
+	redirectStdErrToFile bool
+}
+
 type cmnd struct {
-	name                string
-	arguments           []string
-	isExecutable        bool
-	fullPath            string
-	redirectOperatorIdx int
+	name         string
+	arguments    []string
+	isExecutable bool
+	fullPath     string
+	redirect     redirectOptns
 }
 
 func exit() {
@@ -52,9 +57,11 @@ func isValidCommand(command string) bool {
 func sanitiseInput(argumentString string) []string {
 	arguments := make([]string, 0)
 	chars := make([]rune, 0)
+
 	squote := false
 	dquote := false
 	escape := false
+	stdErrIsFile := false
 
 	for i, r := range argumentString {
 
@@ -104,10 +111,13 @@ func sanitiseInput(argumentString string) []string {
 				continue
 			}
 			escape = true
-		case '1':
+		case '1', '2':
 			if !squote && !dquote {
 				//let case '>' handle this
 				if len(argumentString) > (i+1) && rune(argumentString[i+1]) == '>' {
+					if r == '2' {
+						stdErrIsFile = true
+					}
 					continue
 				}
 				chars = append(chars, r)
@@ -115,12 +125,18 @@ func sanitiseInput(argumentString string) []string {
 				chars = append(chars, r)
 			}
 		case '>':
+			// redirection
 			if !squote && !dquote {
 				if len(chars) > 0 {
 					arguments = append(arguments, string(chars))
 					chars = chars[:0]
 				}
-				arguments = append(arguments, ">")
+				if stdErrIsFile {
+					stdErrIsFile = false
+					arguments = append(arguments, "2>")
+				} else {
+					arguments = append(arguments, ">")
+				}
 			} else {
 				chars = append(chars, r)
 			}
@@ -162,10 +178,22 @@ func getCommand(input string) (cmd string, arguments []string, isValid bool) {
 }
 
 func (c *cmnd) echo() {
-	if c.redirectOperatorIdx != -1 {
-		data := c.arguments[:c.redirectOperatorIdx]
+	redirectIdx := c.redirect.redirectOperatorIdx
+	redirectStdErrToFile := c.redirect.redirectStdErrToFile
+
+	if redirectIdx != -1 {
+		data := c.arguments[:redirectIdx]
 		data = append(data, "\n")
-		writeToFile(strings.Join(c.arguments[c.redirectOperatorIdx+1:], ""), []byte(strings.Join(data, " ")))
+
+		content := []byte(strings.Join(data, " "))
+
+		if redirectStdErrToFile {
+			output := strings.Join(data, " ")
+			fmt.Fprintf(os.Stdout, "%s", output)
+			content = content[:0]
+		}
+
+		writeToFile(strings.Join(c.arguments[redirectIdx+1:], ""), content)
 		return
 	}
 	output := strings.Join(c.arguments, " ")
@@ -264,15 +292,21 @@ func (c *cmnd) execute() {
 	stdOut := os.Stdout
 	stdErr := os.Stderr
 
-	if c.redirectOperatorIdx != -1 {
-		args = c.arguments[:c.redirectOperatorIdx]
-		file := strings.Join(c.arguments[c.redirectOperatorIdx+1:], "")
+	redirectIdx := c.redirect.redirectOperatorIdx
+
+	if redirectIdx != -1 {
+		args = c.arguments[:redirectIdx]
+		file := strings.Join(c.arguments[redirectIdx+1:], "")
 		f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE, 0644)
 		if err != nil {
 			log.Fatalf("err creating file %s", err)
 		}
 		defer f.Close()
 		stdOut = f
+		if c.redirect.redirectStdErrToFile {
+			stdErr = f
+			stdOut = os.Stdout
+		}
 	}
 
 	cmd := exec.Command(c.name, args...)
@@ -338,17 +372,29 @@ func executor(c *cmnd) {
 	}
 }
 
-func isRedirect(arguments []string) (redirectOprtrIdx int) {
-	return slices.Index(arguments, ">")
+func getRedirectOptions(arguments []string) *redirectOptns {
+	redirectOperatorIdx := -1
+	redirectStdErrToFile := false
+	if idx := slices.Index(arguments, ">"); idx != -1 {
+		redirectOperatorIdx = idx
+	} else if idx := slices.Index(arguments, "2>"); idx != -1 {
+		redirectOperatorIdx = idx
+		redirectStdErrToFile = true
+	}
+	return &redirectOptns{
+		redirectOperatorIdx:  redirectOperatorIdx,
+		redirectStdErrToFile: redirectStdErrToFile,
+	}
+
 }
 
-func newCmnd(name string, arguments []string, isExecutable bool, fullPath string, redirectOprtrIdx int) *cmnd {
+func newCmnd(name string, arguments []string, isExecutable bool, fullPath string, redirect *redirectOptns) *cmnd {
 	return &cmnd{
-		name:                strings.TrimSpace(name),
-		arguments:           arguments,
-		isExecutable:        isExecutable,
-		fullPath:            fullPath,
-		redirectOperatorIdx: redirectOprtrIdx,
+		name:         strings.TrimSpace(name),
+		arguments:    arguments,
+		isExecutable: isExecutable,
+		fullPath:     fullPath,
+		redirect:     *redirect,
 	}
 }
 
@@ -376,9 +422,9 @@ func shell() {
 			continue
 		}
 
-		redirectOprtrIdx := isRedirect(arguments)
+		redirect := getRedirectOptions(arguments)
 
-		cmnd := newCmnd(cmd, arguments, isCmndExecutable, fullPath, redirectOprtrIdx)
+		cmnd := newCmnd(cmd, arguments, isCmndExecutable, fullPath, redirect)
 
 		executor(cmnd)
 
