@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -23,10 +24,11 @@ var commandsMap = map[string]string{"exit": shellBuiltinTypeCommandString, "echo
 var charEscapableInDquotes = map[rune]int{'`': 1, '\\': 1, '"': 1, '$': 1, '\n': 1}
 
 type cmnd struct {
-	name         string
-	arguments    []string
-	isExecutable bool
-	fullPath     string
+	name                string
+	arguments           []string
+	isExecutable        bool
+	fullPath            string
+	redirectOperatorIdx int
 }
 
 func exit() {
@@ -102,6 +104,26 @@ func sanitiseInput(argumentString string) []string {
 				continue
 			}
 			escape = true
+		case '1':
+			if !squote && !dquote {
+				//let case '>' handle this
+				if len(argumentString) > (i+1) && rune(argumentString[i+1]) == '>' {
+					continue
+				}
+				chars = append(chars, r)
+			} else {
+				chars = append(chars, r)
+			}
+		case '>':
+			if !squote && !dquote {
+				if len(chars) > 0 {
+					arguments = append(arguments, string(chars))
+					chars = chars[:0]
+				}
+				arguments = append(arguments, ">")
+			} else {
+				chars = append(chars, r)
+			}
 
 		default:
 			chars = append(chars, r)
@@ -140,6 +162,12 @@ func getCommand(input string) (cmd string, arguments []string, isValid bool) {
 }
 
 func (c *cmnd) echo() {
+	if c.redirectOperatorIdx != -1 {
+		data := c.arguments[:c.redirectOperatorIdx]
+		data = append(data, "\n")
+		writeToFile(strings.Join(c.arguments[c.redirectOperatorIdx+1:], ""), []byte(strings.Join(data, " ")))
+		return
+	}
 	output := strings.Join(c.arguments, " ")
 	fmt.Fprintf(os.Stdout, "%s\n", output)
 }
@@ -219,13 +247,41 @@ func (c *cmnd) typeFunc() {
 
 }
 
-func (c *cmnd) execute() {
-	cmd := exec.Command(c.name, c.arguments...)
-	output, err := cmd.CombinedOutput()
-	fmt.Printf("%s", string(output))
+func writeToFile(path string, content []byte) {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE, 0644)
 	if err != nil {
-		log.Fatalf("failed to run %s with %s", c.name, strings.Join(c.arguments, " "))
+		log.Fatalf("failed to open file: %s", err)
 	}
+	defer file.Close()
+	_, err = file.Write(content)
+	if err != nil {
+		log.Fatalf("failed to write file: %s", err)
+	}
+}
+
+func (c *cmnd) execute() {
+	args := c.arguments
+	stdOut := os.Stdout
+	stdErr := os.Stderr
+
+	if c.redirectOperatorIdx != -1 {
+		args = c.arguments[:c.redirectOperatorIdx]
+		file := strings.Join(c.arguments[c.redirectOperatorIdx+1:], "")
+		f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE, 0644)
+		if err != nil {
+			log.Fatalf("err creating file %s", err)
+		}
+		defer f.Close()
+		stdOut = f
+	}
+
+	cmd := exec.Command(c.name, args...)
+	cmd.Stderr = stdErr
+	cmd.Stdout = stdOut
+	_ = cmd.Run()
+	// if err != nil {
+	// 	log.Fatalf("err running cmnd: %s, %s", c.name, err)
+	// }
 }
 
 func (c *cmnd) pwd() {
@@ -282,12 +338,17 @@ func executor(c *cmnd) {
 	}
 }
 
-func newCmnd(name string, arguments []string, isExecutable bool, fullPath string) *cmnd {
+func isRedirect(arguments []string) (redirectOprtrIdx int) {
+	return slices.Index(arguments, ">")
+}
+
+func newCmnd(name string, arguments []string, isExecutable bool, fullPath string, redirectOprtrIdx int) *cmnd {
 	return &cmnd{
-		name:         name,
-		arguments:    arguments,
-		isExecutable: isExecutable,
-		fullPath:     fullPath,
+		name:                strings.TrimSpace(name),
+		arguments:           arguments,
+		isExecutable:        isExecutable,
+		fullPath:            fullPath,
+		redirectOperatorIdx: redirectOprtrIdx,
 	}
 }
 
@@ -311,12 +372,13 @@ func shell() {
 		}
 
 		if !isValid && !isCmndExecutable {
-
 			fmt.Fprintf(os.Stdout, "%s: command not found\n", cmd)
 			continue
 		}
 
-		cmnd := newCmnd(cmd, arguments, isCmndExecutable, fullPath)
+		redirectOprtrIdx := isRedirect(arguments)
+
+		cmnd := newCmnd(cmd, arguments, isCmndExecutable, fullPath, redirectOprtrIdx)
 
 		executor(cmnd)
 
