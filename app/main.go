@@ -12,10 +12,6 @@ import (
 	"strings"
 )
 
-// Ensures gofmt doesn't remove the "fmt" and "os" imports in stage 1 (feel free to remove this!)
-var _ = fmt.Fprint
-var _ = os.Stdout
-
 const shellBuiltinTypeCommandString string = "a shell builtin"
 
 var commandsMap = map[string]string{"exit": shellBuiltinTypeCommandString, "echo": shellBuiltinTypeCommandString,
@@ -26,6 +22,8 @@ var charEscapableInDquotes = map[rune]int{'`': 1, '\\': 1, '"': 1, '$': 1, '\n':
 type redirectOptns struct {
 	redirectOperatorIdx  int
 	redirectStdErrToFile bool
+	appendStdout         bool
+	appendStdErr         bool
 }
 
 type cmnd struct {
@@ -63,12 +61,14 @@ func sanitiseInput(argumentString string) []string {
 	escape := false
 	stdErrIsFile := false
 
-	for i, r := range argumentString {
-
+	i := 0
+	for i < len(argumentString) {
+		r := rune(argumentString[i])
 		// the character right after the escape char need to be added
 		if escape {
 			escape = false // since the escape character isn't a pair we need to make it false explicitly
 			chars = append(chars, r)
+			i++
 			continue
 		}
 
@@ -97,6 +97,7 @@ func sanitiseInput(argumentString string) []string {
 		case '\\':
 			if squote {
 				chars = append(chars, r)
+				i++
 				continue
 			}
 
@@ -105,9 +106,11 @@ func sanitiseInput(argumentString string) []string {
 				_, exists := charEscapableInDquotes[rune(argumentString[i+1])]
 				if (i+1) < len(argumentString) && exists {
 					escape = true
+					i++
 					continue
 				}
 				chars = append(chars, r)
+				i++
 				continue
 			}
 			escape = true
@@ -115,9 +118,26 @@ func sanitiseInput(argumentString string) []string {
 			if !squote && !dquote {
 				//let case '>' handle this
 				if len(argumentString) > (i+1) && rune(argumentString[i+1]) == '>' {
+					if len(argumentString) > (i+2) && rune(argumentString[i+2]) == '>' {
+
+						if len(chars) > 0 {
+							arguments = append(arguments, string(chars))
+							chars = chars[:0]
+						}
+
+						appendStr := ">>"
+						if r == '2' {
+							appendStr = "2>>"
+						}
+						arguments = append(arguments, appendStr)
+
+						i += 3
+						continue
+					}
 					if r == '2' {
 						stdErrIsFile = true
 					}
+					i++
 					continue
 				}
 				chars = append(chars, r)
@@ -131,11 +151,17 @@ func sanitiseInput(argumentString string) []string {
 					arguments = append(arguments, string(chars))
 					chars = chars[:0]
 				}
-				if stdErrIsFile {
-					stdErrIsFile = false
-					arguments = append(arguments, "2>")
+				if len(argumentString) > (i+1) && rune(argumentString[i+1]) == '>' {
+					arguments = append(arguments, ">>")
+					i += 2
+					continue
 				} else {
-					arguments = append(arguments, ">")
+					if stdErrIsFile {
+						stdErrIsFile = false
+						arguments = append(arguments, "2>")
+					} else {
+						arguments = append(arguments, ">")
+					}
 				}
 			} else {
 				chars = append(chars, r)
@@ -144,6 +170,8 @@ func sanitiseInput(argumentString string) []string {
 		default:
 			chars = append(chars, r)
 		}
+
+		i++
 	}
 
 	if len(chars) > 0 {
@@ -179,21 +207,27 @@ func getCommand(input string) (cmd string, arguments []string, isValid bool) {
 
 func (c *cmnd) echo() {
 	redirectIdx := c.redirect.redirectOperatorIdx
-	redirectStdErrToFile := c.redirect.redirectStdErrToFile
 
 	if redirectIdx != -1 {
+		isOpenFileFlagAppend := c.redirect.appendStdout || c.redirect.appendStdErr
+		isStdErrFile := c.redirect.redirectStdErrToFile || c.redirect.appendStdErr
+		openFileFlag := os.O_WRONLY
+
+		if isOpenFileFlagAppend {
+			openFileFlag |= os.O_APPEND
+		}
+
 		data := c.arguments[:redirectIdx]
 		data = append(data, "\n")
-
 		content := []byte(strings.Join(data, " "))
 
-		if redirectStdErrToFile {
+		if isStdErrFile {
 			output := strings.Join(data, " ")
 			fmt.Fprintf(os.Stdout, "%s", output)
 			content = content[:0]
 		}
 
-		writeToFile(strings.Join(c.arguments[redirectIdx+1:], ""), content)
+		writeToFile(strings.Join(c.arguments[redirectIdx+1:], ""), content, openFileFlag)
 		return
 	}
 	output := strings.Join(c.arguments, " ")
@@ -275,8 +309,9 @@ func (c *cmnd) typeFunc() {
 
 }
 
-func writeToFile(path string, content []byte) {
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE, 0644)
+func writeToFile(path string, content []byte, openFileFlag int) {
+
+	file, err := os.OpenFile(path, openFileFlag|os.O_CREATE, 0644)
 	if err != nil {
 		log.Fatalf("failed to open file: %s", err)
 	}
@@ -285,6 +320,7 @@ func writeToFile(path string, content []byte) {
 	if err != nil {
 		log.Fatalf("failed to write file: %s", err)
 	}
+
 }
 
 func (c *cmnd) execute() {
@@ -295,15 +331,23 @@ func (c *cmnd) execute() {
 	redirectIdx := c.redirect.redirectOperatorIdx
 
 	if redirectIdx != -1 {
+		isOpenFileFlagAppend := c.redirect.appendStdout || c.redirect.appendStdErr
+		isStdErrFile := c.redirect.redirectStdErrToFile || c.redirect.appendStdErr
 		args = c.arguments[:redirectIdx]
 		file := strings.Join(c.arguments[redirectIdx+1:], "")
-		f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE, 0644)
+		openFileFlag := os.O_WRONLY
+
+		if isOpenFileFlagAppend {
+			openFileFlag |= os.O_APPEND
+		}
+
+		f, err := os.OpenFile(file, openFileFlag|os.O_CREATE, 0644)
 		if err != nil {
 			log.Fatalf("err creating file %s", err)
 		}
 		defer f.Close()
 		stdOut = f
-		if c.redirect.redirectStdErrToFile {
+		if isStdErrFile {
 			stdErr = f
 			stdOut = os.Stdout
 		}
@@ -375,17 +419,28 @@ func executor(c *cmnd) {
 func getRedirectOptions(arguments []string) *redirectOptns {
 	redirectOperatorIdx := -1
 	redirectStdErrToFile := false
+	appendStdOut := false
+	appendStdErr := false
+
 	if idx := slices.Index(arguments, ">"); idx != -1 {
 		redirectOperatorIdx = idx
 	} else if idx := slices.Index(arguments, "2>"); idx != -1 {
 		redirectOperatorIdx = idx
 		redirectStdErrToFile = true
+	} else if idx := slices.Index(arguments, ">>"); idx != -1 {
+		redirectOperatorIdx = idx
+		appendStdOut = true
+	} else if idx := slices.Index(arguments, "2>>"); idx != -1 {
+		redirectOperatorIdx = idx
+		appendStdErr = true
 	}
+
 	return &redirectOptns{
 		redirectOperatorIdx:  redirectOperatorIdx,
 		redirectStdErrToFile: redirectStdErrToFile,
+		appendStdout:         appendStdOut,
+		appendStdErr:         appendStdErr,
 	}
-
 }
 
 func newCmnd(name string, arguments []string, isExecutable bool, fullPath string, redirect *redirectOptns) *cmnd {
@@ -399,6 +454,7 @@ func newCmnd(name string, arguments []string, isExecutable bool, fullPath string
 }
 
 func shell() {
+
 	for {
 
 		fmt.Fprint(os.Stdout, "$ ")
