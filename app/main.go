@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"errors"
 	"fmt"
 	"log"
@@ -10,12 +9,114 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"golang.org/x/term"
 )
 
 const shellBuiltinTypeCommandString string = "a shell builtin"
 
 var commandsMap = map[string]string{"exit": shellBuiltinTypeCommandString, "echo": shellBuiltinTypeCommandString,
 	"type": shellBuiltinTypeCommandString, "pwd": shellBuiltinTypeCommandString, "cd": shellBuiltinTypeCommandString}
+
+type TrieNode struct {
+	children [26]*TrieNode
+	end      bool
+}
+
+var rootNode = &TrieNode{}
+
+var pathDirs = getDirFromPATH()
+var executables = make(map[string]string, 0)
+
+func dfsTrie(current *TrieNode, buf []rune, words *[]string) {
+
+	if current.end {
+		*words = append(*words, string(buf))
+	}
+
+	for r, child := range current.children {
+		// skip empty slots of the array
+		if child != nil {
+
+			buf = append(buf, rune(r+'a'))
+			dfsTrie(child, buf, words)
+			buf = buf[:len(buf)-1]
+		}
+	}
+}
+
+func searchTrie(word string, currentNode *TrieNode) []string {
+
+	for _, r := range word {
+		idx := r - 'a'
+		node := currentNode.children[idx]
+
+		if node == nil {
+			return nil
+		}
+		currentNode = node
+	}
+
+	var words []string
+	buffer := make([]rune, 0, 100) // assuming len of longest string is 100
+	for _, r := range word {
+		buffer = append(buffer, r)
+	}
+
+	dfsTrie(currentNode, buffer, &words)
+	return words
+}
+
+func buildExecutablesMapFromPath() {
+	for _, dir := range pathDirs {
+		dir = strings.TrimSpace(dir)
+		if dir == "" {
+			continue
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			// log.Printf("Warning: Skipping directory %s due to error: %v", dir, err)
+			continue
+		}
+		for _, entry := range entries {
+			isCmndExecutable := isExecutable(entry)
+			if isCmndExecutable {
+				if _, exists := executables[entry.Name()]; !exists {
+					executables[entry.Name()] = filepath.Join(dir, entry.Name())
+				}
+			}
+		}
+	}
+
+	for cmd := range commandsMap {
+		_, exists := executables[cmd]
+		if !exists {
+			executables[cmd] = ""
+		}
+	}
+}
+
+func buildTrie() {
+	buildExecutablesMapFromPath()
+	for cmd := range commandsMap {
+		insertWord(cmd, rootNode)
+	}
+}
+
+func insertWord(word string, root *TrieNode) {
+	current := root
+	for _, r := range word {
+		node := current.children[r-'a']
+
+		if node == nil {
+			node = &TrieNode{}
+			current.children[r-'a'] = node
+		}
+
+		current = node
+	}
+	current.end = true
+}
 
 var charEscapableInDquotes = map[rune]int{'`': 1, '\\': 1, '"': 1, '$': 1, '\n': 1}
 
@@ -38,14 +139,56 @@ func exit() {
 	os.Exit(0)
 }
 
-func readFromTerminal() (command string) {
-	command, err := bufio.NewReader(os.Stdin).ReadString('\n')
+func readFromTerminalRaw() (command string) {
+	commandBytes := make([]byte, 0)
+
+	oldState, err := term.MakeRaw(int(os.Stdin.Fd()))
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "Error reading input:", err)
-		os.Exit(1)
+		panic(err)
 	}
-	return command
+	defer term.Restore(int(os.Stdin.Fd()), oldState)
+
+	b := make([]byte, 1)
+
+	for {
+		os.Stdin.Read(b)
+		char := b[0]
+
+		switch char {
+		case '\x03':
+			term.Restore(int(os.Stdin.Fd()), oldState)
+			os.Exit(0)
+		case '\t': //TAB
+			prefix := string(commandBytes)
+			words := searchTrie(prefix, rootNode)
+			// fmt.Println("received words", words, string(commandBytes))
+			for _, word := range words {
+				suffix := word[len(prefix):] + " "
+				fmt.Printf("%s", suffix)
+				commandBytes = append(commandBytes, []byte(suffix)...)
+			}
+
+		case '\r', '\n': //ENTER
+			fmt.Print(string("\r\n"))
+			commandBytes = append(commandBytes, char)
+			return string(commandBytes)
+		default:
+			fmt.Print(string(char))
+			commandBytes = append(commandBytes, char)
+		}
+	}
 }
+
+/*
+	func readFromTerminal() (command string) {
+		command, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "Error reading input:", err)
+			os.Exit(1)
+		}
+		return command
+	}
+*/
 
 func isValidCommand(command string) bool {
 	_, exists := commandsMap[command]
@@ -256,7 +399,25 @@ func getDirFromPATH() (dirs []string) {
 	return getDirFromENV("PATH")
 }
 
-func isExecutable(name string) (isCmndExecutable bool, path string) {
+func isExecutable(dirEntry os.DirEntry) (isCmndExecutable bool) {
+	fileInfo, err := dirEntry.Info()
+
+	if err != nil {
+		return false
+	}
+
+	if !fileInfo.Mode().IsRegular() {
+		return false
+	}
+
+	if fileInfo.Mode().Perm()&0111 != 0 {
+		return true
+	}
+
+	return false
+}
+
+func isCommandExecutable(name string) (isArgumentExecutable bool, path string) {
 	dirs := getDirFromPATH()
 	if len(dirs) == 0 {
 		return false, ""
@@ -288,13 +449,14 @@ func (c *cmnd) typeFunc() {
 		return
 	}
 
+	// the following code needs to be optimised
 	for i := 0; i < len(c.arguments); i++ {
 		name := c.arguments[i]
 
 		value, exists := commandsMap[name]
 
 		if !exists {
-			if isArgumentExecutable, path := isExecutable(name); isArgumentExecutable {
+			if isArgumentExecutable, path := isCommandExecutable(name); isArgumentExecutable {
 				fmt.Fprintf(os.Stdout, "%s is %s\n", name, path)
 				continue
 			}
@@ -304,9 +466,7 @@ func (c *cmnd) typeFunc() {
 		}
 
 		fmt.Fprintf(os.Stdout, "%s is %s\n", name, value)
-
 	}
-
 }
 
 func writeToFile(path string, content []byte, openFileFlag int) {
@@ -459,15 +619,15 @@ func shell() {
 
 		fmt.Fprint(os.Stdout, "$ ")
 
-		text := readFromTerminal()
+		text := readFromTerminalRaw()
 
-		if len(text) < 1 {
+		if len(text) == 0 {
 			log.Fatal("no input captured")
 		}
 
 		cmd, arguments, isValid := getCommand(text)
 
-		isCmndExecutable, fullPath := isExecutable(cmd)
+		fullPath, isCmndExecutable := executables[cmd]
 
 		if cmd == "exit" {
 			exit()
@@ -488,5 +648,11 @@ func shell() {
 }
 
 func main() {
+	buildTrie()
+	// keys := maps.Keys(executables)
+	// for k := range keys {
+	// 	fmt.Println("building trie finished", k)
+	// }
+
 	shell()
 }
