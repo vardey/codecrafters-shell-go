@@ -162,10 +162,15 @@ func readFromTerminalRaw() (command string) {
 			prefix := string(commandBytes)
 			words := searchTrie(prefix, rootNode)
 			// fmt.Println("received words", words, string(commandBytes))
-			for _, word := range words {
-				suffix := word[len(prefix):] + " "
-				fmt.Printf("%s", suffix)
-				commandBytes = append(commandBytes, []byte(suffix)...)
+			if len(words) > 0 {
+
+				for _, word := range words {
+					suffix := word[len(prefix):] + " "
+					fmt.Printf("%s", suffix)
+					commandBytes = append(commandBytes, []byte(suffix)...)
+				}
+			} else {
+				fmt.Print("\a")
 			}
 
 		case '\r', '\n': //ENTER
